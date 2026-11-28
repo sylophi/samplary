@@ -450,6 +450,28 @@ fn within(path: &str, dir: &str) -> bool {
         && (dir.ends_with('/') || path.as_bytes()[dir.len()] == b'/')
 }
 
+/// Whether the sample is in `key`, or, having no key, sounds at its root.
+fn in_key(s: &Sample, key: (usize, bool)) -> bool {
+    match s.key {
+        Some(k) => k == key,
+        None => s
+            .pitch
+            .is_some_and(|p| (p.round() as i32).rem_euclid(12) as usize == key.0),
+    }
+}
+
+/// Whether `value` is within a range, either end of it open when none. A
+/// range with an end needs a value to be within it.
+fn spans<T: PartialOrd>((from, to): (Option<T>, Option<T>), value: Option<T>) -> bool {
+    match value {
+        Some(v) => from.is_none_or(|a| v >= a) && to.is_none_or(|b| v <= b),
+        None => from.is_none() && to.is_none(),
+    }
+}
+
+/// How far a tempo can be from a whole number and still be shown as it.
+const TEMPO_SLACK: f32 = 0.05;
+
 fn folder_of<'a>(folders: &'a [Folder], path: &str) -> Option<&'a Folder> {
     folders.iter().find(|f| within(path, &f.path))
 }
@@ -565,19 +587,34 @@ impl View {
             .split_whitespace()
             .map(String::from)
             .collect();
-        let category = q.category.as_deref().map(names::category_index);
-        let subcategory = category
-            .flatten()
-            .zip(q.subcategory.as_deref())
-            .map(|(c, t)| names::subcategory_index(c, t));
+        // A name that's no category's, or no subcategory's, matches nothing.
+        let categories = q.categories.map(|c| {
+            let category = names::category_index(&c.category);
+            let subcategory = c
+                .subcategory
+                .as_deref()
+                .map(|t| category.and_then(|c| names::subcategory_index(c, t)));
+            (category, subcategory)
+        });
+        let tempo = (
+            q.tempo.0.map(|a| a - TEMPO_SLACK),
+            q.tempo.1.map(|b| b + TEMPO_SLACK),
+        );
         let matches = |i: usize| {
             let s = &lib.samples[i];
-            q.folder.is_none_or(|f| s.folder_id == f)
-                && q.dir.as_deref().is_none_or(|d| {
-                    s.dir == d || (s.dir.starts_with(d) && s.dir[d.len()..].starts_with('/'))
-                })
-                && category.is_none_or(|c| c.is_some() && self.category(i) == c)
-                && subcategory.is_none_or(|t| t.is_some() && self.subcategory(i) == t)
+            q.folders.admit(|p| {
+                s.folder_id == p.folder
+                    && p.dir
+                        .as_deref()
+                        .is_none_or(|d| s.dir == d || within(&s.dir, d))
+            }) && categories.admit(|&(c, t)| {
+                c.is_some()
+                    && self.category(i) == c
+                    && t.is_none_or(|t| t.is_some() && self.subcategory(i) == t)
+            }) && (q.keys.is_empty() || q.keys.iter().any(|&key| in_key(s, key)))
+                && spans(q.pitch, s.pitch.map(f32::round))
+                && spans(tempo, s.tempo)
+                && spans(q.duration, Some(s.duration))
                 && q.kind.is_none_or(|k| s.kind == k)
                 && (!q.favorites || favorites.contains(&s.id))
                 && terms.iter().all(|t| s.haystack.contains(t.as_str()))
@@ -897,15 +934,57 @@ pub enum Sort {
     Shuffle,
 }
 
+/// What a search keeps: any of `include`, or everything when there are
+/// none, but nothing of `exclude`.
+#[derive(Deserialize, Clone, PartialEq, Debug)]
+pub struct Picks<T> {
+    pub include: Vec<T>,
+    pub exclude: Vec<T>,
+}
+
+impl<T> Default for Picks<T> {
+    fn default() -> Self {
+        Self {
+            include: Vec::new(),
+            exclude: Vec::new(),
+        }
+    }
+}
+
+impl<T> Picks<T> {
+    fn admit(&self, is: impl Fn(&T) -> bool) -> bool {
+        (self.include.is_empty() || self.include.iter().any(&is)) && !self.exclude.iter().any(&is)
+    }
+
+    fn map<U>(&self, f: impl Fn(&T) -> U) -> Picks<U> {
+        Picks {
+            include: self.include.iter().map(&f).collect(),
+            exclude: self.exclude.iter().map(&f).collect(),
+        }
+    }
+}
+
+/// A library folder, or with `dir` a folder within it.
+#[derive(Deserialize, Clone, PartialEq, Debug)]
+pub struct Place {
+    pub folder: i64,
+    pub dir: Option<String>,
+}
+
 #[derive(Deserialize, Clone, PartialEq, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Query {
     pub text: String,
-    pub folder: Option<i64>,
-    pub dir: Option<String>,
-    pub category: Option<String>,
-    /// Only with `category`, one of its subcategories.
-    pub subcategory: Option<String>,
+    pub folders: Picks<Place>,
+    pub categories: Picks<Chosen>,
+    /// Any of these keys: a pitch class (0 = C) and whether it's minor.
+    pub keys: Vec<(usize, bool)>,
+    /// From the lowest note sounded to the highest, as MIDI notes.
+    pub pitch: (Option<f32>, Option<f32>),
+    /// From the slowest tempo to the fastest, either open when none.
+    pub tempo: (Option<f32>, Option<f32>),
+    /// From the shortest length to the longest, in seconds.
+    pub duration: (Option<f64>, Option<f64>),
     pub kind: Option<Kind>,
     pub favorites: bool,
     pub similar: Option<i64>,
@@ -913,6 +992,28 @@ pub struct Query {
     pub sort: Sort,
     pub descending: bool,
     pub seed: u64,
+}
+
+/// Everything, by name, with each aspect of a sound counting alike.
+impl Default for Query {
+    fn default() -> Self {
+        Self {
+            text: String::new(),
+            folders: Picks::default(),
+            categories: Picks::default(),
+            keys: Vec::new(),
+            pitch: (None, None),
+            tempo: (None, None),
+            duration: (None, None),
+            kind: None,
+            favorites: false,
+            similar: None,
+            weights: [1.0; 4],
+            sort: Sort::Name,
+            descending: false,
+            seed: 0,
+        }
+    }
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -1021,20 +1122,7 @@ mod tests {
     }
 
     fn query(f: impl FnOnce(&mut Query)) -> Query {
-        let mut q = Query {
-            text: String::new(),
-            folder: None,
-            dir: None,
-            category: None,
-            subcategory: None,
-            kind: None,
-            favorites: false,
-            similar: None,
-            weights: [1.0; 4],
-            sort: Sort::Name,
-            descending: false,
-            seed: 0,
-        };
+        let mut q = Query::default();
         f(&mut q);
         q
     }
@@ -1076,6 +1164,7 @@ mod tests {
         groove.tempo = Some(118.0);
         let mut snare = stored(3, 1, "/lib/Drums/Snares/Snare 3.wav", random.descriptor());
         snare.duration = 0.5;
+        snare.pitch = Some(55.2);
         let samples = vec![
             stored(KICK_HARD, 1, "/lib/Drums/Kicks/Kick_Hard_01.wav", reference),
             stored(KICK_SOFT, 1, "/lib/Drums/Kicks/Kick_Soft_02.wav", kick_soft),
@@ -1110,17 +1199,85 @@ mod tests {
     #[test]
     fn filters() {
         let f = fixture();
-        assert_eq!(f.names(|q| q.folder = Some(2)), ["Pad F#min.wav"]);
+        let place = |folder, dir: Option<&str>| Place {
+            folder,
+            dir: dir.map(String::from),
+        };
+        let category = |category: &str, subcategory: Option<&str>| Chosen {
+            category: category.into(),
+            subcategory: subcategory.map(String::from),
+        };
         assert_eq!(
-            f.names(|q| q.dir = Some("Kicks".into())),
+            f.names(|q| q.folders.include = vec![place(2, None)]),
+            ["Pad F#min.wav"]
+        );
+        assert_eq!(
+            f.names(|q| q.folders.include = vec![place(1, Some("Kicks"))]),
             ["Kick_Hard_01.wav", "Kick_Soft_02.wav"]
         );
-        assert!(f.names(|q| q.dir = Some("Kick".into())).is_empty());
+        assert!(
+            f.names(|q| q.folders.include = vec![place(1, Some("Kick"))])
+                .is_empty()
+        );
         assert_eq!(
-            f.names(|q| q.category = Some("snare".into())),
+            f.names(|q| q.folders.include = vec![place(1, Some("Snares")), place(2, None)]),
+            ["Pad F#min.wav", "Snare 3.wav"]
+        );
+        assert_eq!(
+            f.names(|q| q.folders.exclude = vec![place(1, Some("Kicks")), place(2, None)]),
+            ["Groove 120bpm.wav", "Snare 3.wav"]
+        );
+        assert_eq!(
+            f.names(|q| {
+                q.folders.include = vec![place(1, None)];
+                q.folders.exclude = vec![place(1, Some("Kicks"))];
+            }),
+            ["Groove 120bpm.wav", "Snare 3.wav"]
+        );
+        assert_eq!(
+            f.names(|q| q.categories.include = vec![category("snare", None)]),
             ["Snare 3.wav"]
         );
-        assert!(f.names(|q| q.category = Some("nonsense".into())).is_empty());
+        assert_eq!(
+            f.names(|q| q.categories.include =
+                vec![category("snare", None), category("pad", None)]),
+            ["Pad F#min.wav", "Snare 3.wav"]
+        );
+        assert_eq!(
+            f.names(|q| q.categories.exclude = vec![category("kick", None)]),
+            ["Groove 120bpm.wav", "Pad F#min.wav", "Snare 3.wav"]
+        );
+        assert!(
+            f.names(|q| q.categories.include = vec![category("nonsense", None)])
+                .is_empty()
+        );
+        assert!(
+            f.names(|q| q.categories.include = vec![category("snare", Some("nonsense"))])
+                .is_empty()
+        );
+        assert_eq!(f.names(|q| q.keys = vec![(6, true)]), ["Pad F#min.wav"]);
+        assert!(f.names(|q| q.keys = vec![(6, false)]).is_empty());
+        // Without a key, the note it sounds at.
+        assert_eq!(f.names(|q| q.keys = vec![(7, true)]), ["Snare 3.wav"]);
+        assert_eq!(
+            f.names(|q| q.pitch = (Some(55.0), Some(55.0))),
+            ["Snare 3.wav"]
+        );
+        assert!(f.names(|q| q.pitch = (Some(56.0), None)).is_empty());
+        assert_eq!(
+            f.names(|q| q.tempo = (Some(120.0), Some(120.0))),
+            ["Groove 120bpm.wav"]
+        );
+        assert_eq!(
+            f.names(|q| q.tempo = (Some(100.0), None)),
+            ["Groove 120bpm.wav"]
+        );
+        assert!(f.names(|q| q.tempo = (None, Some(119.0))).is_empty());
+        assert_eq!(f.names(|q| q.duration = (None, Some(0.5))), ["Snare 3.wav"]);
+        assert!(
+            !f.names(|q| q.duration = (Some(0.6), None))
+                .contains(&"Snare 3.wav".into())
+        );
         assert_eq!(
             f.names(|q| q.kind = Some(Kind::Loop)),
             ["Groove 120bpm.wav"]
@@ -1374,8 +1531,10 @@ mod tests {
         );
         let count = |category: &str, subcategory: Option<&str>| {
             let q = query(|q| {
-                q.category = Some(category.into());
-                q.subcategory = subcategory.map(String::from);
+                q.categories.include = vec![Chosen {
+                    category: category.into(),
+                    subcategory: subcategory.map(String::from),
+                }]
             });
             view.search(&q, &HashSet::new(), None).positions.len()
         };

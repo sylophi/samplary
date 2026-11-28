@@ -12,6 +12,8 @@ any of them straight into your DAW.
 - **Browse** folders, categories, one-shots or loops, and favorites, with
   colored waveforms (red lows, green mids, blue highs).
 - **Search** names and folders as you type.
+- **Filter** from the column headers: keep or leave out folders and
+  categories, pick keys, and set a range of pitch, tempo or length.
 - **Play** a sample by selecting it, click the waveform to seek, and drag it
   into your DAW or Finder.
 - **Shuffle** (`R`) any list into a new order, for when you don't know what

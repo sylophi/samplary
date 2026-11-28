@@ -5,7 +5,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use rusqlite::{Connection, OptionalExtension, Result, TransactionBehavior, params};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::analysis::{ANALYSIS_VERSION, Descriptor};
 use crate::clap::Embedding;
@@ -203,7 +203,7 @@ pub struct Scanned {
 
 /// A category the user picked for a sample, and the kind of it, or none to
 /// leave that to the name or the sound.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Chosen {
     pub category: String,
     pub subcategory: Option<String>,

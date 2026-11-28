@@ -13,7 +13,7 @@ use samplary_engine::analysis::{DESCRIPTOR_DIMS, Descriptor};
 use samplary_engine::clap::{DIMS, Embedding};
 use samplary_engine::db::{self, Analyzed, Scanned, Stored};
 use samplary_engine::engine::Engine;
-use samplary_engine::library::{Query, Sort};
+use samplary_engine::library::{Place, Query, Sort};
 
 const PACKS: usize = 10;
 const NAMED: &[&str] = &[
@@ -105,20 +105,7 @@ fn report(what: &str, d: Duration) {
 }
 
 fn query(f: impl FnOnce(&mut Query)) -> Query {
-    let mut q = Query {
-        text: String::new(),
-        folder: None,
-        dir: None,
-        category: None,
-        subcategory: None,
-        kind: None,
-        favorites: false,
-        similar: None,
-        weights: [1.0; 4],
-        sort: Sort::Name,
-        descending: false,
-        seed: 0,
-    };
+    let mut q = Query::default();
     f(&mut q);
     q
 }
@@ -234,7 +221,13 @@ fn main() {
         "text search \"kick soft\"",
         time(9, || view.search(&text, &favorites, None)),
     );
-    let text = query(|q| (q.text, q.folder) = ("loop 1".into(), Some(folders[3].0)));
+    let text = query(|q| {
+        q.text = "loop 1".into();
+        q.folders.include = vec![Place {
+            folder: folders[3].0,
+            dir: None,
+        }];
+    });
     report(
         "text search \"loop 1\" in a folder",
         time(9, || view.search(&text, &favorites, None)),

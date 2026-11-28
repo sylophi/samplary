@@ -26,6 +26,13 @@ export type SortKey = typeof SortKey.Type;
 export const Weights = Schema.Tuple([Schema.Number, Schema.Number, Schema.Number, Schema.Number]);
 export type Weights = typeof Weights.Type;
 
+/** A category, or with `subcategory` one kind of it. */
+export const Category = Schema.Struct({
+  category: Schema.String,
+  subcategory: Schema.NullOr(Schema.String),
+});
+export type Category = typeof Category.Type;
+
 export const Row = Schema.Struct({
   id: Schema.Number,
   name: Schema.String,
@@ -38,9 +45,7 @@ export const Row = Schema.Struct({
   category: Schema.NullOr(Schema.String),
   categoryGuessed: Schema.Boolean,
   /** What the user chose it to be, over its name and sound. */
-  chosen: Schema.NullOr(
-    Schema.Struct({ category: Schema.String, subcategory: Schema.NullOr(Schema.String) }),
-  ),
+  chosen: Schema.NullOr(Category),
   /** What kind of its category it is: an open hihat, an 808 kick. */
   subcategory: Schema.NullOr(Schema.String),
   subcategoryGuessed: Schema.Boolean,
@@ -53,13 +58,40 @@ export const Row = Schema.Struct({
 });
 export type Row = typeof Row.Type;
 
+/** A library folder, or with `dir` a folder within it. */
+export const Place = Schema.Struct({ folder: Schema.Number, dir: Schema.NullOr(Schema.String) });
+export type Place = typeof Place.Type;
+
+/** A pitch class (0 = C) and whether the key is minor. */
+export const Key = Schema.Tuple([Schema.Number, Schema.Boolean]);
+export type Key = typeof Key.Type;
+
+/**
+ * What a search keeps: any of `include`, or everything when there are
+ * none, but nothing of `exclude`.
+ */
+const Picks = <S extends Schema.Top>(item: S) =>
+  Schema.Struct({ include: Schema.Array(item), exclude: Schema.Array(item) });
+export interface Picks<T> {
+  readonly include: readonly T[];
+  readonly exclude: readonly T[];
+}
+
+/** From one number to another, either end open when null. */
+export const Range = Schema.Tuple([Schema.NullOr(Schema.Number), Schema.NullOr(Schema.Number)]);
+export type Range = typeof Range.Type;
+
 export const Query = Schema.Struct({
   text: Schema.String,
-  folder: Schema.NullOr(Schema.Number),
-  dir: Schema.NullOr(Schema.String),
-  category: Schema.NullOr(Schema.String),
-  /** Only with `category`, one of its subcategories. */
-  subcategory: Schema.NullOr(Schema.String),
+  folders: Picks(Place),
+  categories: Picks(Category),
+  keys: Schema.Array(Key),
+  /** From the lowest note sounded to the highest, as MIDI notes. */
+  pitch: Range,
+  /** From the slowest tempo to the fastest. */
+  tempo: Range,
+  /** From the shortest length to the longest, in seconds. */
+  duration: Range,
   kind: Schema.NullOr(Kind),
   favorites: Schema.Boolean,
   similar: Schema.NullOr(Schema.Number),

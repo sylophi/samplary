@@ -51,6 +51,8 @@
   --color-ring: var(--ring);
   --color-playhead: var(--playhead);
   --color-match: var(--match);
+  /* What floats over the window: the filters' popovers. */
+  --shadow-floating: 0 8px 24px -8px oklch(0 0 0 / 0.15), 0 2px 6px -2px oklch(0 0 0 / 0.08);
 }
 
 @layer base {

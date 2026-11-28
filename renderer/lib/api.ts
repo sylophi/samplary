@@ -12,11 +12,16 @@ import { call, watch } from "@/lib/rpc";
 
 export {
   BYTES_PER_COLUMN,
+  type Category,
   type FolderInfo as Folder,
+  type Key,
   type Kind,
   type Overview,
+  type Picks,
+  type Place,
   type Progress,
   type Query,
+  type Range,
   type Row,
   type SortKey,
   THUMB_COLUMNS,

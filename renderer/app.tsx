@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Inspector } from "@/components/inspector";
 import { Results } from "@/components/results";
-import { type CategoryFilter, type Place, Sidebar } from "@/components/sidebar";
+import { Sidebar } from "@/components/sidebar";
 import { SimilarBar } from "@/components/similar-bar";
 import { Toolbar } from "@/components/toolbar";
 import {
@@ -19,6 +19,7 @@ import {
 } from "@/lib/api";
 import { player } from "@/lib/audio";
 import { isOutgoing } from "@/lib/drag";
+import { type Filters, NO_FILTERS, only } from "@/lib/filters";
 import { useSearch } from "@/lib/search";
 import { clearThumbnails } from "@/lib/waveform";
 
@@ -30,8 +31,12 @@ async function addFolders() {
 export function App() {
   const [overview, setOverview] = useState<Overview | null>(null);
   const [scanning, setScanning] = useState(false);
-  const [place, setPlace] = useState<Place>({ folder: null, dir: null, favorites: false });
-  const [category, setCategory] = useState<CategoryFilter>({ name: null, subcategory: null });
+  const [favorites, setFavorites] = useState(false);
+  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  const filter = useCallback(
+    (change: Partial<Filters>) => setFilters((f) => ({ ...f, ...change })),
+    [],
+  );
   const [kind, setKind] = useState<Kind | null>(null);
   const [text, setText] = useState("");
   const [sort, setSort] = useState<{ key: SortKey; descending: boolean; seed: number }>({
@@ -120,12 +125,9 @@ export function App() {
 
   const query: Query = {
     text,
-    folder: place.folder,
-    dir: place.dir,
-    category: category.name,
-    subcategory: category.subcategory,
+    ...filters,
     kind,
-    favorites: place.favorites,
+    favorites,
     similar: reference?.id ?? null,
     weights,
     sort: sort.key,
@@ -212,10 +214,20 @@ export function App() {
   // A folder can leave the library while it's open: removed, or absorbed
   // into a parent folder added after it.
   useEffect(() => {
-    if (overview && place.folder !== null && !overview.folders.some((f) => f.id === place.folder)) {
-      setPlace({ folder: null, dir: null, favorites: false });
-    }
-  }, [overview, place.folder]);
+    if (!overview) return;
+    const here = (p: { folder: number }) => overview.folders.some((f) => f.id === p.folder);
+    setFilters((f) =>
+      [...f.folders.include, ...f.folders.exclude].every(here)
+        ? f
+        : {
+            ...f,
+            folders: {
+              include: f.folders.include.filter(here),
+              exclude: f.folders.exclude.filter(here),
+            },
+          },
+    );
+  }, [overview]);
 
   /** A new order each time. */
   const shuffle = () =>
@@ -226,6 +238,8 @@ export function App() {
       const target = e.target as HTMLElement;
       const typing = target instanceof HTMLInputElement && target.type === "text";
       const { selected, reference, text } = latest.current;
+      // An open filter has the keyboard to itself.
+      if (document.querySelector(":popover-open")) return;
       if ((e.metaKey || e.ctrlKey) && e.key === "f") {
         e.preventDefault();
         searchInput.current?.focus();
@@ -295,10 +309,14 @@ export function App() {
     <div className="flex h-full">
       <Sidebar
         overview={overview}
-        place={place}
-        category={category}
-        onPlace={setPlace}
-        onCategory={setCategory}
+        favorites={favorites}
+        folders={filters.folders}
+        categories={filters.categories}
+        onPlace={(favorites, place) => {
+          setFavorites(favorites);
+          filter({ folders: only(place) });
+        }}
+        onCategory={(category) => filter({ categories: only(category) })}
         onAddFolder={() => void addFolders()}
         onRemoveFolder={(f) => void removeFolder(f)}
       />
@@ -317,6 +335,9 @@ export function App() {
           rows={results.rows}
           onView={view}
           searchKey={queryKey}
+          overview={overview}
+          filters={filters}
+          onFilter={filter}
           selectedId={selected?.id ?? null}
           moves={moves}
           similar={!!reference}
