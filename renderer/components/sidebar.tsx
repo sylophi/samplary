@@ -1,53 +1,23 @@
 import { ChevronRight, CircleArrowUp, Library, Plus, Star, X } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { api, type Folder, type Overview, type Progress } from "@/lib/api";
+import {
+  api,
+  type Category,
+  type Folder,
+  type Overview,
+  type Picks,
+  type Place,
+  type Progress,
+} from "@/lib/api";
+import { sameCategory, samePlace } from "@/lib/filters";
+import { folderTree, type FolderNode } from "@/lib/folders";
 import { formatCount } from "@/lib/format";
-
-export interface Place {
-  folder: number | null;
-  dir: string | null;
-  favorites: boolean;
-}
-
-export interface CategoryFilter {
-  name: string | null;
-  subcategory: string | null;
-}
-
-interface Node {
-  name: string;
-  path: string;
-  count: number;
-  children: Node[];
-}
-
-function tree(folder: Folder): Node[] {
-  const root: Node = { name: "", path: "", count: 0, children: [] };
-  const byPath = new Map<string, Node>([["", root]]);
-  // Paths arrive sorted, so every parent comes before its children.
-  for (const dir of folder.dirs) {
-    const cut = dir.path.lastIndexOf("/");
-    const node: Node = {
-      name: dir.path.slice(cut + 1),
-      path: dir.path,
-      count: dir.count,
-      children: [],
-    };
-    (byPath.get(cut < 0 ? "" : dir.path.slice(0, cut)) ?? root).children.push(node);
-    byPath.set(dir.path, node);
-  }
-  const sort = (nodes: Node[]) => {
-    nodes.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-    for (const n of nodes) sort(n.children);
-  };
-  sort(root.children);
-  return root.children;
-}
 
 function Item({
   depth = 0,
   active,
+  excluded,
   label,
   count,
   icon,
@@ -58,6 +28,8 @@ function Item({
 }: {
   depth?: number;
   active: boolean;
+  /** Filtered out of the results. */
+  excluded?: boolean;
   label: string;
   count?: number;
   icon?: React.ReactNode;
@@ -87,7 +59,11 @@ function Item({
       ) : (
         <span className="w-4 shrink-0">{icon}</span>
       )}
-      <span className="min-w-0 flex-1 truncate">{label}</span>
+      <span
+        className={`min-w-0 flex-1 truncate ${excluded ? "text-muted-foreground line-through" : ""}`}
+      >
+        {label}
+      </span>
       {trailing}
       {count !== undefined && (
         <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
@@ -109,18 +85,22 @@ function Heading({ children, actions }: { children: string; actions?: React.Reac
 
 export function Sidebar({
   overview,
-  place,
-  category,
+  favorites,
+  folders,
+  categories,
   onPlace,
   onCategory,
   onAddFolder,
   onRemoveFolder,
 }: {
   overview: Overview | null;
-  place: Place;
-  category: CategoryFilter;
-  onPlace: (place: Place) => void;
-  onCategory: (category: CategoryFilter) => void;
+  favorites: boolean;
+  folders: Picks<Place>;
+  categories: Picks<Category>;
+  /** Only the favorites, only `place`, or with neither all samples. */
+  onPlace: (favorites: boolean, place: Place | null) => void;
+  /** Only `category`, or with none all of them. */
+  onCategory: (category: Category | null) => void;
   onAddFolder: () => void;
   onRemoveFolder: (folder: Folder) => void;
 }) {
@@ -132,21 +112,32 @@ export function Sidebar({
       else next.add(key);
       return next;
     });
-  const all = !place.favorites && place.folder === null;
+  const all = !favorites && folders.include.length === 0;
+  const state = <T,>(picks: Picks<T>, same: (a: T, b: T) => boolean, item: T) => ({
+    active: picks.include.some((i) => same(i, item)),
+    excluded: picks.exclude.some((i) => same(i, item)),
+  });
 
-  const renderNodes = (folder: Folder, nodes: Node[], depth: number): React.ReactNode =>
+  /** Whether it's the only category picked, which a click on it lets go. */
+  const alone = (category: Category) =>
+    categories.exclude.length === 0 &&
+    categories.include.length === 1 &&
+    sameCategory(categories.include[0], category);
+
+  const renderNodes = (folder: Folder, nodes: FolderNode[], depth: number): React.ReactNode =>
     nodes.map((node) => {
       const key = `${folder.id}:${node.path}`;
+      const place = { folder: folder.id, dir: node.path };
       return (
         <div key={key}>
           <Item
             depth={depth}
-            active={place.folder === folder.id && place.dir === node.path}
+            {...state(folders, samePlace, place)}
             label={node.name}
             count={node.count}
             open={open.has(key)}
             onToggle={node.children.length ? () => toggle(key) : undefined}
-            onClick={() => onPlace({ folder: folder.id, dir: node.path, favorites: false })}
+            onClick={() => onPlace(false, place)}
           />
           {open.has(key) && renderNodes(folder, node.children, depth + 1)}
         </div>
@@ -162,14 +153,14 @@ export function Sidebar({
           label="all samples"
           count={overview?.total}
           icon={<Library className="size-3.5 text-muted-foreground" />}
-          onClick={() => onPlace({ folder: null, dir: null, favorites: false })}
+          onClick={() => onPlace(false, null)}
         />
         <Item
-          active={place.favorites}
+          active={favorites}
           label="favorites"
           count={overview?.favorites}
           icon={<Star className="size-3.5 text-muted-foreground" />}
-          onClick={() => onPlace({ folder: null, dir: null, favorites: true })}
+          onClick={() => onPlace(true, null)}
         />
 
         <Heading
@@ -187,16 +178,17 @@ export function Sidebar({
         </Heading>
         {overview?.folders.map((folder) => {
           const key = `${folder.id}:`;
-          const nodes = tree(folder);
+          const nodes = folderTree(folder);
+          const place = { folder: folder.id, dir: null };
           return (
             <div key={folder.id}>
               <Item
-                active={place.folder === folder.id && place.dir === null}
+                {...state(folders, samePlace, place)}
                 label={folder.name}
                 count={folder.count}
                 open={open.has(key)}
                 onToggle={nodes.length ? () => toggle(key) : undefined}
-                onClick={() => onPlace({ folder: folder.id, dir: null, favorites: false })}
+                onClick={() => onPlace(false, place)}
                 trailing={
                   <button
                     title="Remove from library"
@@ -220,38 +212,36 @@ export function Sidebar({
             <Heading>categories</Heading>
             {overview.categories.map((c) => {
               const key = `category:${c.name}`;
-              const here = category.name === c.name;
+              const whole = { category: c.name, subcategory: null };
               return (
                 <div key={c.name}>
                   <Item
-                    active={here && category.subcategory === null}
+                    {...state(categories, sameCategory, whole)}
                     label={c.name}
                     count={c.count}
                     open={open.has(key)}
                     onToggle={c.subcategories.length ? () => toggle(key) : undefined}
                     onClick={() => {
-                      const leaving = here && category.subcategory === null;
-                      onCategory({ name: leaving ? null : c.name, subcategory: null });
+                      const leaving = alone(whole);
+                      onCategory(leaving ? null : whole);
                       // Choosing a category shows its subcategories.
                       if (!leaving) setOpen((o) => new Set(o).add(key));
                     }}
                   />
                   {open.has(key) &&
-                    c.subcategories.map((s) => (
-                      <Item
-                        key={s.name}
-                        depth={1}
-                        active={here && category.subcategory === s.name}
-                        label={s.name}
-                        count={s.count}
-                        onClick={() =>
-                          onCategory({
-                            name: c.name,
-                            subcategory: here && category.subcategory === s.name ? null : s.name,
-                          })
-                        }
-                      />
-                    ))}
+                    c.subcategories.map((s) => {
+                      const one = { category: c.name, subcategory: s.name };
+                      return (
+                        <Item
+                          key={s.name}
+                          depth={1}
+                          {...state(categories, sameCategory, one)}
+                          label={s.name}
+                          count={s.count}
+                          onClick={() => onCategory(alone(one) ? whole : one)}
+                        />
+                      );
+                    })}
                 </div>
               );
             })}

@@ -730,7 +730,6 @@ mod tests {
     use super::*;
     use crate::analysis::DESCRIPTOR_DIMS;
     use crate::db::{Analyzed, Scanned};
-    use crate::library::Sort;
 
     fn analyzed(v: f32) -> Analyzed {
         Analyzed {
@@ -749,18 +748,8 @@ mod tests {
 
     fn query(favorites: bool) -> Query {
         Query {
-            text: String::new(),
-            folder: None,
-            dir: None,
-            category: None,
-            subcategory: None,
-            kind: None,
             favorites,
-            similar: None,
-            weights: [1.0; 4],
-            sort: Sort::Name,
-            descending: false,
-            seed: 0,
+            ..Query::default()
         }
     }
 

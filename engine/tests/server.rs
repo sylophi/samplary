@@ -183,7 +183,8 @@ impl Engine {
 
 fn query(more: Value) -> Value {
     let mut q = json!({
-        "text": "", "folder": null, "dir": null, "category": null, "subcategory": null, "kind": null,
+        "text": "", "folders": { "include": [], "exclude": [] },
+        "categories": { "include": [], "exclude": [] }, "keys": [], "pitch": [null, null], "tempo": [null, null], "duration": [null, null], "kind": null,
         "favorites": false, "similar": null, "weights": [1, 1, 1, 1],
         "sort": "name", "descending": false, "seed": 0,
     });

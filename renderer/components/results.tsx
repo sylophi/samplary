@@ -1,10 +1,12 @@
 import { ArrowDown, ArrowUp, ScanSearch, Shuffle, Star } from "lucide-react";
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { ColumnFilter } from "@/components/filters";
 import { WaveCanvas } from "@/components/wave-canvas";
-import { drawnSeconds, type Row, type SortKey } from "@/lib/api";
+import { drawnSeconds, type Overview, type Row, type SortKey } from "@/lib/api";
 import { player, usePlaying } from "@/lib/audio";
 import { dragOut, pressOrDrag } from "@/lib/drag";
+import type { Filters } from "@/lib/filters";
 import { formatDuration, formatTempo, pitchLabel, shortFolder } from "@/lib/format";
 import { useDark, useThumbnail } from "@/lib/waveform";
 
@@ -22,7 +24,7 @@ const WIDTHS_KEY = "samplary-columns";
 type Widths = Record<"folder" | "category" | "pitch" | "bpm" | "length", number>;
 type Column = keyof Widths | "name";
 
-const DEFAULT_WIDTHS: Widths = { folder: 220, category: 136, pitch: 48, bpm: 48, length: 64 };
+const DEFAULT_WIDTHS: Widths = { folder: 220, category: 136, pitch: 60, bpm: 60, length: 72 };
 const MIN_WIDTH = 40;
 const MIN_NAME_WIDTH = 96;
 
@@ -225,6 +227,9 @@ export function Results({
   rows,
   onView,
   searchKey,
+  overview,
+  filters,
+  onFilter,
   selectedId,
   moves,
   similar,
@@ -242,6 +247,9 @@ export function Results({
   /** Told which rows are in view, as they change. */
   onView: (start: number, end: number) => void;
   searchKey: string;
+  overview: Overview | null;
+  filters: Filters;
+  onFilter: (change: Partial<Filters>) => void;
   selectedId: number | null;
   /** Counts keyboard moves of the selection. */
   moves: number;
@@ -319,36 +327,50 @@ export function Results({
             shuffle
           </button>
         </div>
-        {COLUMNS.map((c, i) => (
-          <div key={c.key} className={`relative flex h-full ${c.className}`}>
-            <button
-              disabled={similar}
-              onClick={() => onSort(c.sort)}
-              className={`flex min-w-0 flex-1 items-center gap-1 ${
-                c.className.includes("text-right") ? "justify-end" : ""
-              } ${!similar && sort === c.sort ? "text-foreground" : ""} enabled:hover:text-foreground`}
+        {COLUMNS.map((c, i) => {
+          const right = c.className.includes("text-right");
+          return (
+            <div
+              key={c.key}
+              className={`relative flex h-full gap-1 ${right ? "flex-row-reverse" : ""} ${c.className}`}
             >
-              <span className="truncate">{c.key}</span>
-              {!similar &&
-                sort === c.sort &&
-                (descending ? (
-                  <ArrowDown className="size-3 shrink-0" />
-                ) : (
-                  <ArrowUp className="size-3 shrink-0" />
-                ))}
-            </button>
-            {c.key !== "name" && (
-              <div
-                onMouseDown={(e) =>
-                  resize(e, COLUMNS[i - 1].key, c.key as keyof Widths, widths, setWidths)
-                }
-                className="absolute inset-y-0 -left-3 flex w-3 cursor-col-resize justify-center py-2"
+              <button
+                disabled={similar}
+                onClick={() => onSort(c.sort)}
+                className={`flex min-w-0 items-center gap-1 ${
+                  c.key === "name" ? "flex-1" : ""
+                } ${!similar && sort === c.sort ? "text-foreground" : ""} enabled:hover:text-foreground`}
               >
-                <div className="w-px bg-transparent group-hover/header:bg-border" />
-              </div>
-            )}
-          </div>
-        ))}
+                <span className="truncate">{c.key}</span>
+                {!similar &&
+                  sort === c.sort &&
+                  (descending ? (
+                    <ArrowDown className="size-3 shrink-0" />
+                  ) : (
+                    <ArrowUp className="size-3 shrink-0" />
+                  ))}
+              </button>
+              {c.key !== "name" && (
+                <>
+                  <ColumnFilter
+                    column={c.key}
+                    overview={overview}
+                    filters={filters}
+                    onFilter={onFilter}
+                  />
+                  <div
+                    onMouseDown={(e) =>
+                      resize(e, COLUMNS[i - 1].key, c.key as keyof Widths, widths, setWidths)
+                    }
+                    className="absolute inset-y-0 -left-3 flex w-3 cursor-col-resize justify-center py-2"
+                  >
+                    <div className="w-px bg-transparent group-hover/header:bg-border" />
+                  </div>
+                </>
+              )}
+            </div>
+          );
+        })}
         <div className="w-12 shrink-0" />
       </div>
       <div
