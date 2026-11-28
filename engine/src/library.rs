@@ -469,6 +469,19 @@ fn spans<T: PartialOrd>((from, to): (Option<T>, Option<T>), value: Option<T>) ->
     }
 }
 
+/// A length as the list shows it, so a range keeps what looks to be in it.
+fn shown_length(seconds: f64) -> f64 {
+    if seconds < 1.0 {
+        (seconds * 1e3).round() / 1e3
+    } else if seconds < 10.0 {
+        (seconds * 1e2).round() / 1e2
+    } else if seconds < 60.0 {
+        (seconds * 10.0).round() / 10.0
+    } else {
+        seconds.floor()
+    }
+}
+
 /// How far a tempo can be from a whole number and still be shown as it.
 const TEMPO_SLACK: f32 = 0.05;
 
@@ -614,7 +627,7 @@ impl View {
             }) && (q.keys.is_empty() || q.keys.iter().any(|&key| in_key(s, key)))
                 && spans(q.pitch, s.pitch.map(f32::round))
                 && spans(tempo, s.tempo)
-                && spans(q.duration, Some(s.duration))
+                && spans(q.duration, Some(shown_length(s.duration)))
                 && q.kind.is_none_or(|k| s.kind == k)
                 && (!q.favorites || favorites.contains(&s.id))
                 && terms.iter().all(|t| s.haystack.contains(t.as_str()))
@@ -1163,7 +1176,7 @@ mod tests {
         groove.looped = true;
         groove.tempo = Some(118.0);
         let mut snare = stored(3, 1, "/lib/Drums/Snares/Snare 3.wav", random.descriptor());
-        snare.duration = 0.5;
+        snare.duration = 0.5004;
         snare.pitch = Some(55.2);
         let samples = vec![
             stored(KICK_HARD, 1, "/lib/Drums/Kicks/Kick_Hard_01.wav", reference),

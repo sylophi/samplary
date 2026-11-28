@@ -304,7 +304,7 @@ function RangeFilter({
         const value = e.target.value === "" ? null : Number(e.target.value);
         onRange(end === 0 ? [value, range[1]] : [range[0], value]);
       }}
-      placeholder={end === 0 ? "from" : "to"}
+      placeholder={end === 0 ? "min" : "max"}
       className="h-7 w-0 flex-1 [appearance:textfield] rounded-md border bg-transparent px-2 tabular-nums outline-none placeholder:text-muted-foreground focus:border-ring [&::-webkit-inner-spin-button]:appearance-none"
     />
   );
@@ -312,7 +312,9 @@ function RangeFilter({
     <div className="w-56">
       <RangeSlider range={range} scale={scale} onRange={onRange} />
       <div className="flex items-center gap-2 text-muted-foreground">
-        {input(0)}–{input(1)}
+        {input(0)}
+        to
+        {input(1)}
         {unit}
       </div>
     </div>
