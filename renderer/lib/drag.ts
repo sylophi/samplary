@@ -1,10 +1,12 @@
 import { api, type Row } from "@/lib/api";
+import { player } from "@/lib/audio";
 import { dragImage, peekThumbnail } from "@/lib/waveform";
 
 let outgoing: string | null = null;
 
 /** Hands the sample's file to the OS, to drop into a DAW or Finder. */
 export function dragOut(row: Row, dark: boolean) {
+  player.stop();
   outgoing = row.path;
   void api.startDrag(row.path, dragImage(row.name, peekThumbnail(row.id), dark));
 }
