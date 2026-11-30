@@ -1,6 +1,7 @@
 import { ChevronDown, FolderOpen, Play, ScanSearch, Square, Star } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { Button } from "@/components/button";
 import { CategoryLabel, Playhead } from "@/components/results";
 import { WaveCanvas } from "@/components/wave-canvas";
 import { api, drawnSeconds, isGuest, type Row } from "@/lib/api";
@@ -57,26 +58,6 @@ function Category({
         <span className="text-muted-foreground italic">no category</span>
       )}
       <ChevronDown className="size-3 text-muted-foreground" />
-    </button>
-  );
-}
-
-function Button({
-  title,
-  onClick,
-  children,
-}: {
-  title: string;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      title={title}
-      onClick={onClick}
-      className="flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[13px] hover:bg-accent"
-    >
-      {children}
     </button>
   );
 }

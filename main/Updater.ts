@@ -5,10 +5,14 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as PubSub from "effect/PubSub";
+import * as Queue from "effect/Queue";
 import * as Schedule from "effect/Schedule";
-import type * as Stream from "effect/Stream";
+import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { app, autoUpdater } from "electron";
+
+import type { UpdateStatus } from "../shared/contract.ts";
 
 /** Whether this is a Developer ID build (vite.main.config.mts). */
 declare const UPDATES: boolean;
@@ -16,8 +20,13 @@ declare const UPDATES: boolean;
 export class Updater extends Context.Service<
   Updater,
   {
-    /** Whether a newer version has downloaded. */
-    readonly ready: Stream.Stream<boolean>;
+    readonly status: Stream.Stream<UpdateStatus>;
+    /** Looks for a newer version now, unless one is being looked for or is ready. */
+    readonly check: Effect.Effect<void>;
+    /** Asks the window to show where updating stands, and checks. */
+    readonly show: Effect.Effect<void>;
+    /** When the window is asked to show it. */
+    readonly shown: Stream.Stream<void>;
     /** Quits, installs it and opens the new version. */
     readonly install: Effect.Effect<void>;
   }
@@ -25,37 +34,67 @@ export class Updater extends Context.Service<
 
 const FEED = `https://update.electronjs.org/sylophi/samplary/${process.platform}-${process.arch}/${app.getVersion()}`;
 
-const downloaded = Effect.callback<void>((resume) => {
-  const listener = () => resume(Effect.void);
-  autoUpdater.once("update-downloaded", listener);
-  return Effect.sync(() => autoUpdater.off("update-downloaded", listener));
+/** How a check went, as Squirrel says. */
+const outcomes = Stream.callback<UpdateStatus>((queue) => {
+  const upToDate = () => Queue.offerUnsafe(queue, { _tag: "UpToDate" });
+  const downloaded = (_event: Electron.Event, _notes: string, name: string) =>
+    Queue.offerUnsafe(queue, { _tag: "Ready", version: name.replace(/^v/, "") });
+  const failed = (error: Error) =>
+    Queue.offerUnsafe(queue, { _tag: "Failed", reason: error.message });
+  return Effect.acquireRelease(
+    Effect.sync(() =>
+      autoUpdater
+        .on("update-not-available", upToDate)
+        .on("update-downloaded", downloaded)
+        .on("error", failed),
+    ),
+    () =>
+      Effect.sync(() =>
+        autoUpdater
+          .off("update-not-available", upToDate)
+          .off("update-downloaded", downloaded)
+          .off("error", failed),
+      ),
+  );
 });
 
 export const layer = Layer.effect(
   Updater,
   Effect.gen(function* () {
-    const ready = yield* SubscriptionRef.make(false);
-    if (UPDATES && app.isPackaged) {
+    const enabled = UPDATES && app.isPackaged;
+    const status = yield* SubscriptionRef.make<UpdateStatus>({ _tag: enabled ? "Idle" : "Off" });
+    const shown = yield* PubSub.unbounded<void>();
+
+    const check = SubscriptionRef.modify(status, (s): [boolean, UpdateStatus] =>
+      s._tag === "Off" || s._tag === "Checking" || s._tag === "Ready"
+        ? [false, s]
+        : [true, { _tag: "Checking" }],
+    ).pipe(
+      Effect.flatMap((start) =>
+        start ? Effect.sync(() => autoUpdater.checkForUpdates()) : Effect.void,
+      ),
+    );
+
+    if (enabled) {
       yield* Effect.sync(() => {
+        // Listened for before the feed is set, which can fail at once, and an
+        // error nothing listens for throws.
         autoUpdater.on("error", (error) => console.error("couldn't update:", error.message));
         autoUpdater.setFeedURL({ url: FEED });
-      }).pipe(
-        // Checks hourly until an update has downloaded.
-        Effect.andThen(
-          Effect.race(
-            Effect.sync(() => autoUpdater.checkForUpdates()).pipe(
-              Effect.repeat(Schedule.spaced("1 hour")),
-            ),
-            downloaded,
-          ),
-        ),
-        Effect.andThen(SubscriptionRef.set(ready, true)),
-        Effect.catchCause((cause) => Effect.logError("updates stopped", cause)),
+      });
+      yield* outcomes.pipe(
+        Stream.runForEach((s) => SubscriptionRef.set(status, s)),
         Effect.forkScoped,
       );
+      // At launch, then hourly.
+      yield* check.pipe(Effect.repeat(Schedule.spaced("1 hour")), Effect.forkScoped);
     }
+
     return Updater.of({
-      ready: SubscriptionRef.changes(ready),
+      status: SubscriptionRef.changes(status),
+      check,
+      show: PubSub.publish(shown, undefined).pipe(Effect.andThen(check)),
+      shown: Stream.fromPubSub(shown),
       install: Effect.sync(() => autoUpdater.quitAndInstall()),
     });
   }),

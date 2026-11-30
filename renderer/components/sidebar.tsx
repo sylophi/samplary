@@ -1,6 +1,7 @@
 import { ChevronRight, CircleArrowUp, Library, Plus, Star, X } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { Updates } from "@/components/updates";
 import {
   api,
   type Category,
@@ -146,7 +147,9 @@ export function Sidebar({
 
   return (
     <aside className="flex w-64 shrink-0 flex-col border-r bg-sidebar">
-      <div data-drag-region className="h-13 shrink-0" />
+      <div data-drag-region className="flex h-13 shrink-0 items-center justify-end px-3">
+        <Updates />
+      </div>
       <nav className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
         <Item
           active={all}
@@ -257,7 +260,7 @@ export function Sidebar({
 /** A restart away from a newer version, once one has downloaded. */
 function Update() {
   const [ready, setReady] = useState(false);
-  useEffect(() => api.watchUpdateReady(setReady), []);
+  useEffect(() => api.watchUpdateStatus((status) => setReady(status._tag === "Ready")), []);
   if (!ready) return null;
   return (
     <div className="shrink-0 border-t px-4 py-3">
