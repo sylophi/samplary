@@ -153,6 +153,19 @@ export class UnreadableSound extends Schema.TaggedError<UnreadableSound>()("Unre
 
 const Paths = { paths: Schema.Array(Schema.String) };
 
+/** Where updating stands. */
+export const UpdateStatus = Schema.Union([
+  /** This copy doesn't update itself. */
+  Schema.TaggedStruct("Off", {}),
+  Schema.TaggedStruct("Idle", {}),
+  /** Looking for a newer version, or downloading one it found. */
+  Schema.TaggedStruct("Checking", {}),
+  Schema.TaggedStruct("UpToDate", {}),
+  Schema.TaggedStruct("Ready", { version: Schema.String }),
+  Schema.TaggedStruct("Failed", { reason: Schema.String }),
+]);
+export type UpdateStatus = typeof UpdateStatus.Type;
+
 export class Rpcs extends RpcGroup.make(
   /** The library's folders, categories and counts. */
   Rpc.make("overview", { success: Overview, stream: true }),
@@ -190,8 +203,11 @@ export class Rpcs extends RpcGroup.make(
   Rpc.make("reveal", { payload: { path: Schema.String } }),
   /** `icon` is a PNG data URL at twice its size, drawn under the pointer. */
   Rpc.make("startDrag", { payload: { path: Schema.String, icon: Schema.String } }),
-  /** Whether a newer version has downloaded. */
-  Rpc.make("updateReady", { success: Schema.Boolean, stream: true }),
+  Rpc.make("updateStatus", { success: UpdateStatus, stream: true }),
+  /** Looks for a newer version now, unless one is being looked for or is ready. */
+  Rpc.make("checkForUpdates"),
+  /** When the menu asks for the update status to be shown. */
+  Rpc.make("updatesShown", { success: Schema.Void, stream: true }),
   /** Restarts into the newer version. */
   Rpc.make("installUpdate"),
 ) {}

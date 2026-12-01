@@ -31,7 +31,7 @@ const MainLayer = Rpc.layer.pipe(
   Layer.provideMerge(
     Engine.layer(engine, path.join(app.getPath("userData"), "library.sqlite"), model),
   ),
-  Layer.provide(Updater.layer),
+  Layer.provideMerge(Updater.layer),
   Layer.provide(NodeServices.layer),
 );
 
@@ -63,7 +63,24 @@ function createWindow() {
 app.on("ready", () => {
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
-      { role: "appMenu" },
+      {
+        role: "appMenu",
+        submenu: [
+          { role: "about" },
+          {
+            label: "Check for Updates",
+            click: () => void runtime.runPromise(Updater.Updater.use((u) => u.show)),
+          },
+          { type: "separator" },
+          { role: "services" },
+          { type: "separator" },
+          { role: "hide" },
+          { role: "hideOthers" },
+          { role: "unhide" },
+          { type: "separator" },
+          { role: "quit" },
+        ],
+      },
       {
         role: "fileMenu",
         submenu: [

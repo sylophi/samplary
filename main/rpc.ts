@@ -183,7 +183,9 @@ const handlers = Rpcs.toLayer(
             }),
           }),
         ),
-      updateReady: () => updater.ready,
+      updateStatus: () => updater.status,
+      checkForUpdates: () => updater.check,
+      updatesShown: () => updater.shown,
       installUpdate: () => updater.install,
     });
   }),

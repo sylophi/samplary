@@ -6,6 +6,7 @@ import {
   type Query,
   type Row,
   thumbnailsUrl,
+  type UpdateStatus,
   waveformUrl,
 } from "../../shared/contract.ts";
 import { call, watch } from "@/lib/rpc";
@@ -25,6 +26,7 @@ export {
   type Row,
   type SortKey,
   THUMB_COLUMNS,
+  type UpdateStatus,
   type Weights,
 } from "../../shared/contract.ts";
 
@@ -45,7 +47,10 @@ export const api = {
     watch((c) => c.overview(), onOverview),
   watchProgress: (onProgress: (progress: Progress | null) => void) =>
     watch((c) => c.progress(), onProgress),
-  watchUpdateReady: (onReady: (ready: boolean) => void) => watch((c) => c.updateReady(), onReady),
+  watchUpdateStatus: (onStatus: (status: UpdateStatus) => void) =>
+    watch((c) => c.updateStatus(), onStatus),
+  checkForUpdates: () => call((c) => c.checkForUpdates()),
+  watchUpdatesShown: (onShown: () => void) => watch((c) => c.updatesShown(), onShown),
   installUpdate: () => call((c) => c.installUpdate()),
   addFolders: (paths: readonly string[]) => call((c) => c.addFolders({ paths })),
   removeFolder: (id: number) => call((c) => c.removeFolder({ id })),

@@ -51,7 +51,7 @@
   --color-ring: var(--ring);
   --color-playhead: var(--playhead);
   --color-match: var(--match);
-  /* What floats over the window: the filters' popovers. */
+  /* What floats over the window: the filters' and updates' popovers. */
   --shadow-floating: 0 8px 24px -8px oklch(0 0 0 / 0.15), 0 2px 6px -2px oklch(0 0 0 / 0.08);
 }
 
@@ -122,6 +122,6 @@ input[type="range"]::-webkit-slider-thumb {
 [data-drag-region] {
   -webkit-app-region: drag;
 }
-[data-drag-region] :is(button, input, label, select, a) {
+[data-drag-region] :is(button, input, label, select, a, [popover]) {
   -webkit-app-region: no-drag;
 }
